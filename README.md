@@ -15,3 +15,5 @@ V5: full-screen Now Playing, live Media3 PCM Studio FX with real-time sliders, p
 V6 Aurora: custom 10-band software EQ, independent dry/wet stereo reverb with 15 room controls, shared WAV effect processing, restrained live pitch/tempo range, signal history and redesigned player. Not the FL Studio engine; existing Sonic stretch algorithm remains. Debug APK; device testing required.
 
 V7: fixed-screen responsive player, artwork grid/list toggle, vertical EQ with coefficient-derived response, bass and treble shelves, limiter, safer delay indexing and player error recovery.
+
+V8: individual FX and EQ resets, local named FX/EQ presets (save/open/overwrite/delete), optional visualizer default off, optional short animations respecting system animator setting, scrolling long song title.
