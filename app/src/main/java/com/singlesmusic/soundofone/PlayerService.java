@@ -1,0 +1,67 @@
+package com.singlesmusic.soundofone;
+import android.app.*;
+import android.content.*;
+import android.media.*;
+import android.media.audiofx.Equalizer;
+import android.media.session.*;
+import android.os.*;
+import java.util.*;
+
+public class PlayerService extends Service {
+ static final String CHANNEL="music";
+ final ArrayList<Track> queue=new ArrayList<>();
+ final Handler handler=new Handler(Looper.getMainLooper());
+ private final IBinder binder=new LocalBinder();
+ MediaPlayer player; MediaSession session; Equalizer eq; AudioManager audio; AudioFocusRequest focus;
+ int index=-1, repeat=0; boolean shuffle=false, ready=false, wantsPlay=false, foreground=false, resumeOnFocus=false; float speed=1f; long sleepUntil=0;
+ short[] bands; boolean eqEnabled=false; String error=""; Runnable changed; final Random random=new Random();
+ public class LocalBinder extends Binder { PlayerService service(){return PlayerService.this;} }
+ @Override public IBinder onBind(Intent i){return binder;}
+ @Override public void onCreate(){super.onCreate();audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+ NotificationChannel channel=new NotificationChannel(CHANNEL,"Music playback",NotificationManager.IMPORTANCE_LOW);channel.setSound(null,null);getSystemService(NotificationManager.class).createNotificationChannel(channel);
+ session=new MediaSession(this,"SoundOfOne");session.setCallback(new MediaSession.Callback(){
+ public void onPlay(){resume();} public void onPause(){pause();} public void onSkipToNext(){next(false);} public void onSkipToPrevious(){previous();} public void onSeekTo(long p){seek((int)p);} public void onStop(){stopPlayback();}
+ });session.setActive(true);
+ focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes()).setOnAudioFocusChangeListener(c->{
+ if(c==AudioManager.AUDIOFOCUS_LOSS){resumeOnFocus=false;pause();}else if(c==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT){resumeOnFocus=wantsPlay;pause();}else if(c==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK){if(player!=null)player.setVolume(.2f,.2f);}else if(c==AudioManager.AUDIOFOCUS_GAIN){if(player!=null)player.setVolume(1f,1f);if(resumeOnFocus){resumeOnFocus=false;resume();}}
+ },handler).build();
+ IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);if(Build.VERSION.SDK_INT>=33)registerReceiver(noisy,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(noisy,filter);
+ }
+ final BroadcastReceiver noisy=new BroadcastReceiver(){public void onReceive(Context c,Intent i){pause();}};
+ AudioAttributes attributes(){return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();}
+ @Override public int onStartCommand(Intent i,int flags,int startId){if(i!=null){String a=i.getAction();if("toggle".equals(a))toggle();else if("next".equals(a))next(false);else if("previous".equals(a))previous();else if("stop".equals(a))stopPlayback();}return START_NOT_STICKY;}
+ Track current(){return index>=0&&index<queue.size()?queue.get(index):null;}
+ boolean playing(){try{return ready&&player!=null&&player.isPlaying();}catch(Exception e){return false;}}
+ int position(){try{return ready?player.getCurrentPosition():0;}catch(Exception e){return 0;}}
+ int duration(){try{return ready?player.getDuration():(current()==null?0:(int)current().duration);}catch(Exception e){return 0;}}
+ void setQueue(List<Track> tracks,int at){queue.clear();queue.addAll(tracks);play(at);}
+ void play(int at){if(at<0||at>=queue.size())return;index=at;error="";releasePlayer();wantsPlay=true;
+ try{MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,current().uri);
+ p.setOnPreparedListener(mp->{if(player!=mp)return;ready=true;applyEq();if(wantsPlay)resume();else publish();});
+ p.setOnCompletionListener(mp->{if(player==mp)next(true);});p.setOnErrorListener((mp,w,e)->{if(player==mp){error="Unable to play this audio file";wantsPlay=false;releasePlayer();publish();}return true;});
+ p.prepareAsync();publish();
+ }catch(Exception e){error="Unable to open this audio file";wantsPlay=false;releasePlayer();publish();}}
+ void resume(){if(current()==null)return;if(player==null){play(index);return;}wantsPlay=true;if(!ready){publish();return;}try{publish();if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){wantsPlay=false;publish();return;}player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));player.start();publish();}catch(Exception e){error="Playback could not start";wantsPlay=false;publish();}}
+ void pause(){wantsPlay=false;if(playing())player.pause();publish();}
+ void toggle(){if(wantsPlay||playing())pause();else resume();}
+ void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));publish();}}
+ void next(boolean auto){if(queue.isEmpty())return;if(auto&&repeat==2){play(index);return;}if(shuffle&&queue.size()>1){int n=random.nextInt(queue.size()-1);play(n>=index?n+1:n);return;}if(index+1<queue.size())play(index+1);else if(!auto||repeat==1)play(0);else{pause();seek(0);}}
+ void previous(){if(position()>3000){seek(0);return;}if(!queue.isEmpty())play((index-1+queue.size())%queue.size());}
+ void enqueue(Track t,boolean next){if(current()==null){setQueue(Collections.singletonList(t),0);return;}queue.add(next?index+1:queue.size(),t);publish();}
+ void setSpeed(float s){speed=s;if(playing()){try{player.setPlaybackParams(player.getPlaybackParams().setSpeed(s));}catch(Exception ignored){}}publish();}
+ void applyEq(){if(eq!=null){eq.release();eq=null;}try{eq=new Equalizer(0,player.getAudioSessionId());if(bands==null||bands.length!=eq.getNumberOfBands())bands=new short[eq.getNumberOfBands()];for(short i=0;i<bands.length;i++)eq.setBandLevel(i,bands[i]);eq.setEnabled(eqEnabled);}catch(Exception ignored){eq=null;}}
+ void setBand(short i,short level){if(eq==null)return;try{eq.setBandLevel(i,level);bands[i]=level;}catch(Exception ignored){}}
+ void setEqEnabled(boolean enabled){eqEnabled=enabled;if(eq!=null)try{eq.setEnabled(enabled);}catch(Exception ignored){}}
+ final Runnable sleep=()->{sleepUntil=0;pause();};
+ void sleep(int minutes){handler.removeCallbacks(sleep);sleepUntil=minutes>0?System.currentTimeMillis()+minutes*60000L:0;if(minutes>0)handler.postDelayed(sleep,minutes*60000L);publish();}
+ PendingIntent action(String a,int code){return PendingIntent.getService(this,code,new Intent(this,PlayerService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
+ void publish(){Track t=current();if(t!=null){session.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,t.title).putString(MediaMetadata.METADATA_KEY_ARTIST,t.artist).putString(MediaMetadata.METADATA_KEY_ALBUM,t.album).putLong(MediaMetadata.METADATA_KEY_DURATION,duration()).build());
+ long actions=PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_PLAY_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO|PlaybackState.ACTION_STOP;
+ session.setPlaybackState(new PlaybackState.Builder().setActions(actions).setState(playing()?PlaybackState.STATE_PLAYING:wantsPlay?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED,position(),playing()?speed:0).build());
+ Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(t.title).setContentText(t.artist).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).setOngoing(wantsPlay).addAction(android.R.drawable.ic_media_previous,"Previous",action("previous",1)).addAction(wantsPlay?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,wantsPlay?"Pause":"Play",action("toggle",2)).addAction(android.R.drawable.ic_media_next,"Next",action("next",3)).setDeleteIntent(action("stop",4)).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
+ if(wantsPlay){try{startForeground(12,n);foreground=true;}catch(Exception e){error="Background playback unavailable";}}else if(foreground){stopForeground(STOP_FOREGROUND_DETACH);foreground=false;getSystemService(NotificationManager.class).notify(12,n);}else getSystemService(NotificationManager.class).notify(12,n);
+ }if(changed!=null)changed.run();}
+ void stopPlayback(){wantsPlay=false;releasePlayer();audio.abandonAudioFocusRequest(focus);session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;getSystemService(NotificationManager.class).cancel(12);stopSelf();if(changed!=null)changed.run();}
+ void releasePlayer(){ready=false;if(eq!=null){eq.release();eq=null;}if(player!=null){player.release();player=null;}}
+ @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);unregisterReceiver(noisy);releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
+}
