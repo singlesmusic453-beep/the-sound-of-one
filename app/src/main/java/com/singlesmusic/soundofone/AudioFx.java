@@ -17,12 +17,13 @@ import java.util.concurrent.CancellationException;
 /** Bounded-memory offline PCM processor; source media is always opened read-only. */
 final class AudioFx {
  static final class Settings {
-  final int reverb,delay,echo,delayMs,pitch; final float tempo;
-  Settings(int r,int d,int e,int ms,int p,float t){reverb=r;delay=d;echo=e;delayMs=ms;pitch=p;tempo=t;}
+  final int reverb,delay,echo,delayMs,pitch; final float tempo; final StudioDsp.Room room;
+  Settings(int r,int d,int e,int ms,int p,float t){this(r,d,e,ms,p,t,StudioDsp.Room.defaults());}
+  Settings(int r,int d,int e,int ms,int p,float t,StudioDsp.Room room){reverb=r;delay=d;echo=e;delayMs=ms;pitch=p;tempo=t;this.room=room;}
   static Settings neutral(float tempo){return new Settings(0,0,0,300,0,tempo);}
-  boolean wet(){return reverb!=0||delay!=0||echo!=0;}
+  boolean wet(){return reverb!=0||delay!=0||echo!=0||room.dry!=100;}
   float pitchRatio(){return (float)Math.pow(2,pitch/12.0);}
-  Settings wetOnly(){return new Settings(reverb,delay,echo,delayMs,0,1);}
+  Settings wetOnly(){return new Settings(reverb,delay,echo,delayMs,0,1,room);}
  }
  interface Cancel {boolean cancelled();}
  static void check(Cancel c){if(Thread.currentThread().isInterrupted()||c.cancelled())throw new CancellationException();}
@@ -32,19 +33,10 @@ final class AudioFx {
   float step(float x,float feedback,float damping){float y=a[pos];damp+=damping*(y-damp);a[pos]=x+feedback*damp;if(++pos==a.length)pos=0;return y;}
  }
  static final class Wet {
-  final Settings s; final Line[][] rooms; final Line[] delay,echo;
-  Wet(Settings s,int rate,int ch){this.s=s;rooms=new Line[ch][4];delay=new Line[ch];echo=new Line[ch];
-   int[] ms={29,37,43,53};
-   for(int c=0;c<ch;c++){for(int j=0;j<4;j++)rooms[c][j]=new Line(rate*(ms[j]+c*3)/1000);delay[c]=new Line(rate*s.delayMs/1000);echo[c]=new Line(rate*(s.delayMs+c*7)/1000);}
-  }
-  short sample(short value,int c){if(!s.wet())return value;float x=value/32768f,r=0,d=0,e=0;
-   if(s.reverb>0){for(Line l:rooms[c])r+=l.step(x,.73f,.28f);r*=.25f;}
-   if(s.delay>0)d=delay[c].step(x,0,1);
-   if(s.echo>0)e=echo[c].step(x,.48f,.55f);
-   float rw=s.reverb*.0055f,dw=s.delay*.006f,ew=s.echo*.005f;
-   float y=(x+r*rw+d*dw+e*ew)/(1+rw*1.3f+dw+ew*1.5f);
-   return (short)Math.max(-32768,Math.min(32767,Math.round(y*32768)));
-  }
+  final Settings s;final StudioDsp dsp;final short[] frame;
+  Wet(Settings s,int rate,int ch){this.s=s;dsp=new StudioDsp(rate,ch);dsp.set(s,StudioDsp.Eq.flat());frame=new short[ch];}
+  void process(ByteBuffer input,ByteBuffer out,int width){for(int c=0;c<frame.length;c++)frame[c]=width==2?input.getShort():(short)Math.max(-32768,Math.min(32767,Math.round(input.getFloat()*32768)));dsp.process(frame);for(short x:frame)out.putShort(x);}
+  void silence(ByteBuffer out){java.util.Arrays.fill(frame,(short)0);dsp.process(frame);for(short x:frame)out.putShort(x);}
  }
  static void le16(RandomAccessFile f,int n)throws IOException{f.write(n&255);f.write((n>>>8)&255);}
  static void le32(RandomAccessFile f,long n)throws IOException{for(int i=0;i<4;i++)f.write((int)(n>>>(8*i))&255);}
@@ -70,12 +62,12 @@ final class AudioFx {
    b.order(ByteOrder.LITTLE_ENDIAN);int width=encoding==AudioFormat.ENCODING_PCM_FLOAT?4:2;
    if(b.remaining()%(width*ch)!=0)throw new IOException("Unaligned PCM");
    while(b.hasRemaining()){check(cancel);int count=Math.min(b.remaining()/width,4096*ch);ByteBuffer pcm=ByteBuffer.allocateDirect(count*2).order(ByteOrder.nativeOrder());
-    for(int i=0;i<count;i++){short x=width==2?b.getShort():(short)Math.max(-32768,Math.min(32767,Math.round(b.getFloat()*32768)));pcm.putShort(wet.sample(x,i%ch));}pcm.flip();push(pcm);}
+    for(int i=0;i<count;i+=ch)wet.process(b,pcm,width);pcm.flip();push(pcm);}
   }
   void push(ByteBuffer pcm)throws IOException{if(sonic==null){wav.write(pcm);return;}while(pcm.hasRemaining()){int before=pcm.remaining();sonic.queueInput(pcm);drain();if(pcm.remaining()==before)throw new IOException("Time stretch stalled");}}
   void drain()throws IOException{ByteBuffer b;while((b=sonic.getOutput()).hasRemaining())wav.write(b);}
   void finish(boolean tail,Cancel cancel)throws Exception{
-   if(tail&&wet.s.wet()){int frames=rate*2;while(frames>0){check(cancel);int n=Math.min(frames,4096);ByteBuffer pcm=ByteBuffer.allocateDirect(n*ch*2).order(ByteOrder.nativeOrder());for(int i=0;i<n;i++)for(int c=0;c<ch;c++)pcm.putShort(wet.sample((short)0,c));pcm.flip();push(pcm);frames-=n;}}
+   if(tail&&wet.s.wet()){int frames=(int)(rate*Math.max(2,Math.min(12,wet.s.room.decay/100f+1)));while(frames>0){check(cancel);int n=Math.min(frames,4096);ByteBuffer pcm=ByteBuffer.allocateDirect(n*ch*2).order(ByteOrder.nativeOrder());for(int i=0;i<n;i++)wet.silence(pcm);pcm.flip();push(pcm);frames-=n;}}
    if(sonic!=null){sonic.queueEndOfStream();drain();if(!sonic.isEnded())throw new IOException("Time stretch did not finish");}wav.finish();
   }
   public void close()throws IOException{try{wav.close();}finally{if(sonic!=null)sonic.reset();}}

@@ -15,13 +15,13 @@ public class PlayerService extends Service {
  final ArrayList<Track> queue=new ArrayList<>();
  final Handler handler=new Handler(Looper.getMainLooper());
  private final IBinder binder=new LocalBinder();
- androidx.media3.exoplayer.ExoPlayer player; LiveFx live; MediaSession session; Equalizer eq; AudioManager audio; AudioFocusRequest focus;
+ androidx.media3.exoplayer.ExoPlayer player; LiveFx live; MediaSession session; AudioManager audio; AudioFocusRequest focus;
  int index=-1, repeat=0; boolean shuffle=false, ready=false, wantsPlay=false, foreground=false, resumeOnFocus=false; float speed=1f; long sleepUntil=0;
  AudioFx.Settings fx=AudioFx.Settings.neutral(1f); volatile int fxRevision=0;
- short[] bands; boolean eqEnabled=false, counted=false; int pendingSeek=0, loopA=-1, loopB=-1; SharedPreferences prefs; boolean restored=false; TrackTools tools; String error=""; Runnable changed; final Random random=new Random();
+ StudioDsp.Eq studioEq=StudioDsp.Eq.flat(); boolean eqEnabled=false, counted=false; int pendingSeek=0, loopA=-1, loopB=-1; SharedPreferences prefs; boolean restored=false; TrackTools tools; String error=""; Runnable changed; final Random random=new Random();
  public class LocalBinder extends Binder { PlayerService service(){return PlayerService.this;} }
  @Override public IBinder onBind(Intent i){return binder;}
- @Override public void onCreate(){super.onCreate();prefs=getSharedPreferences("library",0);tools=new TrackTools(this);handler.postDelayed(saveProgress,2000);handler.postDelayed(loopTick,120);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+ @Override public void onCreate(){super.onCreate();prefs=getSharedPreferences("library",0);loadStudioEq();tools=new TrackTools(this);handler.postDelayed(saveProgress,2000);handler.postDelayed(loopTick,120);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
  NotificationChannel channel=new NotificationChannel(CHANNEL,"Music playback",NotificationManager.IMPORTANCE_LOW);channel.setSound(null,null);getSystemService(NotificationManager.class).createNotificationChannel(channel);
  session=new MediaSession(this,"SoundOfOne");session.setCallback(new MediaSession.Callback(){
  public void onPlay(){resume();} public void onPause(){pause();} public void onSkipToNext(){next(false);} public void onSkipToPrevious(){previous();} public void onSeekTo(long p){seek((int)p);} public void onStop(){stopPlayback();}
@@ -40,11 +40,11 @@ public class PlayerService extends Service {
  int duration(){try{long d=player==null?0:player.getDuration();return d>0?(int)Math.min(Integer.MAX_VALUE,d):current()==null?0:(int)current().duration;}catch(Exception e){return 0;}}
 
  void setQueue(List<Track> tracks,int at){persistPosition();releasePlayer();index=-1;queue.clear();queue.addAll(tracks);persistQueue();play(at);}
- void restoreSession(List<Track> all){if(restored||current()!=null||all.isEmpty())return;String last=prefs.getString("last_track","");if(last.isEmpty()){restored=true;return;}HashMap<String,Track> map=new HashMap<>();for(Track t:all)map.put(Long.toString(t.id),tools.decorate(t));Track saved=map.get(last);if(saved==null)return;ArrayList<Track> previous=new ArrayList<>();try{JSONArray a=new JSONArray(prefs.getString("last_queue","[]"));for(int i=0;i<a.length();i++){Track t=map.get(a.optString(i));if(t!=null)previous.add(t);}}catch(Exception ignored){}if(previous.isEmpty())for(Track t:all)previous.add(tools.decorate(t));int at=-1;for(int i=0;i<previous.size();i++)if(previous.get(i).id==saved.id){at=i;break;}if(at<0){previous.add(saved);at=previous.size()-1;}queue.clear();queue.addAll(previous);index=at;restored=true;wantsPlay=false;pendingSeek=Math.max(0,Math.min(prefs.getInt("last_position",0),(int)Math.max(0,saved.duration-1000)));shuffle=prefs.getBoolean("last_shuffle",false);repeat=prefs.getInt("last_repeat",0);speed=prefs.getFloat("last_speed",1f);fx=AudioFx.Settings.neutral(speed);counted=true; if(changed!=null)changed.run();}
+ void restoreSession(List<Track> all){if(restored||current()!=null||all.isEmpty())return;String last=prefs.getString("last_track","");if(last.isEmpty()){restored=true;return;}HashMap<String,Track> map=new HashMap<>();for(Track t:all)map.put(Long.toString(t.id),tools.decorate(t));Track saved=map.get(last);if(saved==null)return;ArrayList<Track> previous=new ArrayList<>();try{JSONArray a=new JSONArray(prefs.getString("last_queue","[]"));for(int i=0;i<a.length();i++){Track t=map.get(a.optString(i));if(t!=null)previous.add(t);}}catch(Exception ignored){}if(previous.isEmpty())for(Track t:all)previous.add(tools.decorate(t));int at=-1;for(int i=0;i<previous.size();i++)if(previous.get(i).id==saved.id){at=i;break;}if(at<0){previous.add(saved);at=previous.size()-1;}queue.clear();queue.addAll(previous);index=at;restored=true;wantsPlay=false;pendingSeek=Math.max(0,Math.min(prefs.getInt("last_position",0),(int)Math.max(0,saved.duration-1000)));shuffle=prefs.getBoolean("last_shuffle",false);repeat=prefs.getInt("last_repeat",0);speed=Math.max(.75f,Math.min(1.25f,prefs.getFloat("last_speed",1f)));fx=AudioFx.Settings.neutral(speed);counted=true; if(changed!=null)changed.run();}
  void persistQueue(){JSONArray a=new JSONArray();for(Track t:queue)a.put(Long.toString(t.id));prefs.edit().putString("last_queue",a.toString()).apply();}
  void refreshMetadata(List<Track> all){HashMap<Long,Track> map=new HashMap<>();for(Track t:all)map.put(t.id,t);for(int i=0;i<queue.size();i++){Track t=map.get(queue.get(i).id);if(t!=null)queue.set(i,t);}if(current()!=null){if(player!=null)publish();else if(changed!=null)changed.run();}}
  void prepareCurrent(boolean auto,int position){releasePlayer();pendingSeek=position;wantsPlay=auto;try{
- live=new LiveFx();live.settings=fx;
+ live=new LiveFx();live.settings=fx;live.eq=studioEq;
  androidx.media3.exoplayer.DefaultRenderersFactory factory=new androidx.media3.exoplayer.DefaultRenderersFactory(this){
  @Override protected androidx.media3.exoplayer.audio.AudioSink buildAudioSink(Context c,boolean f,boolean p){return new androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(c).setEnableFloatOutput(false).setEnableAudioTrackPlaybackParams(false).setAudioProcessors(new androidx.media3.common.audio.AudioProcessor[]{live}).build();}};
  androidx.media3.exoplayer.ExoPlayer mp=new androidx.media3.exoplayer.ExoPlayer.Builder(this,factory).build();player=mp;
@@ -54,7 +54,7 @@ public class PlayerService extends Service {
  mp.addListener(new androidx.media3.common.Player.Listener(){
  @Override public void onPlaybackStateChanged(int state){if(player!=mp)return;if(state==androidx.media3.common.Player.STATE_READY){ready=true;pendingSeek=0;if(wantsPlay&&!mp.getPlayWhenReady())resume();else publish();}else if(state==androidx.media3.common.Player.STATE_ENDED){next(true);}}
  @Override public void onIsPlayingChanged(boolean playing){if(player!=mp)return;if(playing)recordPlay();publish();}
- @Override public void onAudioSessionIdChanged(int id){if(player==mp&&id!=0)applyEq();}
+ @Override public void onAudioSessionIdChanged(int id){if(player==mp&&id!=0&&live!=null)live.eq=studioEq;}
  @Override public void onPlayerError(androidx.media3.common.PlaybackException e){if(player==mp){error="Cannot play audio: "+e.getErrorCodeName();wantsPlay=false;publish();}}
  });
  mp.setMediaItem(androidx.media3.common.MediaItem.fromUri(current().uri),position);applyPlaybackParams();mp.prepare();publish();
@@ -69,11 +69,13 @@ public class PlayerService extends Service {
  void next(boolean auto){if(queue.isEmpty())return;if(auto&&repeat==2){seek(0);resume();return;}if(shuffle&&queue.size()>1){int n=random.nextInt(queue.size()-1);play(n>=index?n+1:n);return;}if(index+1<queue.size())play(index+1);else if(!auto||repeat==1)play(0);else{pause();seek(0);}}
  void previous(){if(position()>3000){seek(0);return;}if(!queue.isEmpty())play((index-1+queue.size())%queue.size());}
  void enqueue(Track t,boolean next){if(current()==null){setQueue(Collections.singletonList(t),0);return;}queue.add(next?index+1:queue.size(),t);persistQueue();publish();}
- void applyPlaybackParams(){if(player==null)return;player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speed,fx.pitchRatio()));}
- void setSpeed(float value){applyLiveFx(new AudioFx.Settings(fx.reverb,fx.delay,fx.echo,fx.delayMs,fx.pitch,Math.max(.5f,Math.min(2f,value))));}
+ void applyPlaybackParams(){if(player==null)return;androidx.media3.common.PlaybackParameters previous=player.getPlaybackParameters();float pitch=fx.pitchRatio();if(Math.abs(previous.speed-speed)>.001f||Math.abs(previous.pitch-pitch)>.001f)player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(speed,pitch));}
+ void setSpeed(float value){applyLiveFx(new AudioFx.Settings(fx.reverb,fx.delay,fx.echo,fx.delayMs,fx.pitch,Math.max(.75f,Math.min(1.25f,value)),fx.room));}
  AudioFx.Settings currentFx(){return fx;}
  void clearFx(){fxRevision++;speed=1f;fx=AudioFx.Settings.neutral(1f);if(live!=null)live.settings=fx;}
  void applyLiveFx(AudioFx.Settings settings){speed=settings.tempo;fx=settings;if(live!=null)live.settings=settings;try{applyPlaybackParams();error="";}catch(Exception e){error="Pitch or tempo unsupported on this device";}if(changed!=null)changed.run();}
+ void applyRoomLive(AudioFx.Settings settings){fx=new AudioFx.Settings(settings.reverb,settings.delay,settings.echo,settings.delayMs,fx.pitch,speed,settings.room);if(live!=null)live.settings=fx;}
+
  void applyFx(AudioFx.Settings settings,File unused){if(unused!=null)unused.delete();applyLiveFx(settings);}
 
  void removeTrack(long trackId){Track active=current();boolean currentRemoved=active!=null&&active.id==trackId;int oldIndex=index;if(currentRemoved){wantsPlay=false;releasePlayer();clearFx();}
@@ -83,9 +85,10 @@ public class PlayerService extends Service {
   if(queue.isEmpty()){index=-1;prefs.edit().remove("last_track").remove("last_position").apply();persistQueue();session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;getSystemService(NotificationManager.class).cancel(12);if(changed!=null)changed.run();}
   else{index=Math.min(oldIndex,queue.size()-1);persistQueue();persistPosition();publish();}
  }
- void applyEq(){if(eq!=null){eq.release();eq=null;}try{eq=new Equalizer(0,player.getAudioSessionId());if(bands==null||bands.length!=eq.getNumberOfBands())bands=new short[eq.getNumberOfBands()];for(short i=0;i<bands.length;i++)eq.setBandLevel(i,bands[i]);eq.setEnabled(eqEnabled);}catch(Exception ignored){eq=null;}}
- void setBand(short i,short level){if(eq==null)return;try{eq.setBandLevel(i,level);bands[i]=level;}catch(Exception ignored){}}
- void setEqEnabled(boolean enabled){eqEnabled=enabled;if(eq!=null)try{eq.setEnabled(enabled);}catch(Exception ignored){}}
+ void loadStudioEq(){float[] values=new float[10];for(int i=0;i<10;i++)values[i]=prefs.getFloat("eq_band_"+i,0);eqEnabled=prefs.getBoolean("eq_enabled",false);studioEq=new StudioDsp.Eq(eqEnabled,values,prefs.getFloat("eq_preamp",0));}
+ void setStudioEq(boolean enabled,float[] values,float preamp){eqEnabled=enabled;studioEq=new StudioDsp.Eq(enabled,values,preamp);if(live!=null)live.eq=studioEq;SharedPreferences.Editor e=prefs.edit().putBoolean("eq_enabled",enabled).putFloat("eq_preamp",preamp);for(int i=0;i<10;i++)e.putFloat("eq_band_"+i,values[i]);e.apply();}
+ float[] meter(){return live==null?new float[48]:live.waveform;}
+
  final Runnable sleep=()->{sleepUntil=0;pause();};
  void sleep(int minutes){handler.removeCallbacks(sleep);sleepUntil=minutes>0?System.currentTimeMillis()+minutes*60000L:0;if(minutes>0)handler.postDelayed(sleep,minutes*60000L);publish();}
  PendingIntent action(String a,int code){return PendingIntent.getService(this,code,new Intent(this,PlayerService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
@@ -105,6 +108,6 @@ public class PlayerService extends Service {
  boolean markB(){int p=position();if(loopA<0||p<loopA+500)return false;loopB=p;seek(loopA);return true;}
  void clearLoop(){loopA=loopB=-1;}
  @Override public void onTaskRemoved(Intent rootIntent){persistPosition();persistQueue();super.onTaskRemoved(rootIntent);}
- void releasePlayer(){ready=false;if(eq!=null){eq.release();eq=null;}if(player!=null){androidx.media3.exoplayer.ExoPlayer old=player;player=null;old.release();}live=null;}
+ void releasePlayer(){ready=false;if(player!=null){androidx.media3.exoplayer.ExoPlayer old=player;player=null;old.release();}live=null;}
  @Override public void onDestroy(){persistPosition();handler.removeCallbacksAndMessages(null);unregisterReceiver(noisy);releasePlayer();clearFx();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
 }
