@@ -16,7 +16,7 @@ final class TrackTools {
  TrackTools(Context c){ctx=c.getApplicationContext();prefs=ctx.getSharedPreferences("track-tools-v3",0);dir=new File(ctx.getFilesDir(),"custom-art");}
  String key(Track t){return t.id+"_"+t.added;}
  JSONObject tags(Track t){try{return new JSONObject(prefs.getString("tags_"+key(t),"{}"));}catch(Exception e){return new JSONObject();}}
- Track decorate(Track t){JSONObject o=tags(t);if(o.length()==0)return t;return new Track(t.id,o.optString("title",t.title),o.optString("artist",t.artist),o.optString("album",t.album),t.albumId,t.duration,t.folder,t.added);}
+ Track decorate(Track t){JSONObject o=tags(t);if(o.length()==0)return t;return new Track(t.id,o.optString("title",t.title),o.optString("artist",t.artist),o.optString("album",t.album),t.albumId,t.duration,t.folder,t.added,t.uri,t.video);}
  void saveTags(Track t,String title,String artist,String album,String genre,String year,String number){try{JSONObject o=new JSONObject().put("title",title).put("artist",artist).put("album",album).put("genre",genre).put("year",year).put("track",number);prefs.edit().putString("tags_"+key(t),o.toString()).apply();}catch(JSONException ignored){}}
  void resetTags(Track t){prefs.edit().remove("tags_"+key(t)).apply();}
  File cover(Track t){return new File(dir,key(t)+".jpg");}
