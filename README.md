@@ -13,3 +13,5 @@ Test on real Android hardware: open a local song, apply pitch alone and tempo al
 V5: full-screen Now Playing, live Media3 PCM Studio FX with real-time sliders, presets, Midnight dialogs and video audio imports via persistent file picker grants. Export WAV separately; original videos are untouched.
 
 V6 Aurora: custom 10-band software EQ, independent dry/wet stereo reverb with 15 room controls, shared WAV effect processing, restrained live pitch/tempo range, signal history and redesigned player. Not the FL Studio engine; existing Sonic stretch algorithm remains. Debug APK; device testing required.
+
+V7: fixed-screen responsive player, artwork grid/list toggle, vertical EQ with coefficient-derived response, bass and treble shelves, limiter, safer delay indexing and player error recovery.
