@@ -1,6 +1,11 @@
-# The Sound of One — Midnight Edition V3
+# The Sound of One — Midnight Edition V4
 Native offline Android player by Single S Music.
 
 V2: cached local media index, automatic media changes, recycled song list, bounded artwork loading, home, listening history, most played, recently added, playlists, custom menus, hidden songs, duration filter and resume playback. Build via GitHub Actions; debug APK for testing, not production signing.
 
 V3: restore paused song and queue after process death; local tag edits and cover art, export new tagged MP3 copy (not in-place), private studio notes, timestamp markers, A–B loop. Debug APK for testing only.
+
+
+V4 Studio FX: independent pitch (-12 to +12 semitones) and tempo (0.5x to 2x), reverb, delay, echo, delay time, presets, and offline PCM previews. Select Audio effects from Now Playing or the overflow menu; Apply prepares the preview in the background, Reset returns to the source. Effects are temporary and scoped to the current song. Changing tracks or restarting the app clears temporary effects. Source-aligned seek positions and markers are retained. Save processed version writes a separate 16-bit PCM WAV in Music/Sound of One/Versions; it does not overwrite the original. Rendering can take time and consume temporary disk space. No extra lossy encoding is used, but extreme time-stretching/pitch shifts can introduce audible artifacts. Android decoder and device compatibility vary. Original equalizer settings are not baked into the exported WAV. Permanently delete via the track menu or Now Playing overflow with confirmation (Android system confirmation where supported). Compact Now Playing layout and fewer visible controls. Debug APK for testing only.
+
+Test on real Android hardware: open a local song, apply pitch alone and tempo alone, apply reverb/delay/echo, seek and pause/resume, reset, save and reopen WAV, change tracks, cancel export, delete a disposable test copy and cancel a delete. Verify previous playback restoration, automatic library updates, tags, artwork, favorites and playlists.
