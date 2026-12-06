@@ -6,6 +6,7 @@ import android.media.audiofx.Equalizer;
 import android.media.session.*;
 import android.os.*;
 import java.util.*;
+import org.json.*;
 
 public class PlayerService extends Service {
  static final String CHANNEL="music";
@@ -14,10 +15,10 @@ public class PlayerService extends Service {
  private final IBinder binder=new LocalBinder();
  MediaPlayer player; MediaSession session; Equalizer eq; AudioManager audio; AudioFocusRequest focus;
  int index=-1, repeat=0; boolean shuffle=false, ready=false, wantsPlay=false, foreground=false, resumeOnFocus=false; float speed=1f; long sleepUntil=0;
- short[] bands; boolean eqEnabled=false; String error=""; Runnable changed; final Random random=new Random();
+ short[] bands; boolean eqEnabled=false, counted=false; int pendingSeek=0; SharedPreferences prefs; String error=""; Runnable changed; final Random random=new Random();
  public class LocalBinder extends Binder { PlayerService service(){return PlayerService.this;} }
  @Override public IBinder onBind(Intent i){return binder;}
- @Override public void onCreate(){super.onCreate();audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+ @Override public void onCreate(){super.onCreate();prefs=getSharedPreferences("library",0);handler.postDelayed(saveProgress,10000);audio=(AudioManager)getSystemService(AUDIO_SERVICE);
  NotificationChannel channel=new NotificationChannel(CHANNEL,"Music playback",NotificationManager.IMPORTANCE_LOW);channel.setSound(null,null);getSystemService(NotificationManager.class).createNotificationChannel(channel);
  session=new MediaSession(this,"SoundOfOne");session.setCallback(new MediaSession.Callback(){
  public void onPlay(){resume();} public void onPause(){pause();} public void onSkipToNext(){next(false);} public void onSkipToPrevious(){previous();} public void onSeekTo(long p){seek((int)p);} public void onStop(){stopPlayback();}
@@ -35,16 +36,16 @@ public class PlayerService extends Service {
  int position(){try{return ready?player.getCurrentPosition():0;}catch(Exception e){return 0;}}
  int duration(){try{return ready?player.getDuration():(current()==null?0:(int)current().duration);}catch(Exception e){return 0;}}
  void setQueue(List<Track> tracks,int at){queue.clear();queue.addAll(tracks);play(at);}
- void play(int at){if(at<0||at>=queue.size())return;index=at;error="";releasePlayer();wantsPlay=true;
+ void play(int at){if(at<0||at>=queue.size())return;persistPosition();index=at;error="";releasePlayer();counted=false;pendingSeek=0;wantsPlay=true;
  try{MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(attributes());p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);p.setDataSource(this,current().uri);
- p.setOnPreparedListener(mp->{if(player!=mp)return;ready=true;applyEq();if(wantsPlay)resume();else publish();});
+ p.setOnPreparedListener(mp->{if(player!=mp)return;ready=true;applyEq();if(pendingSeek>0){mp.seekTo(Math.min(pendingSeek,Math.max(0,mp.getDuration()-1000)));pendingSeek=0;}if(wantsPlay)resume();else publish();});
  p.setOnCompletionListener(mp->{if(player==mp)next(true);});p.setOnErrorListener((mp,w,e)->{if(player==mp){error="Unable to play this audio file";wantsPlay=false;releasePlayer();publish();}return true;});
  p.prepareAsync();publish();
  }catch(Exception e){error="Unable to open this audio file";wantsPlay=false;releasePlayer();publish();}}
- void resume(){if(current()==null)return;if(player==null){play(index);return;}wantsPlay=true;if(!ready){publish();return;}try{publish();if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){wantsPlay=false;publish();return;}player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));player.start();publish();}catch(Exception e){error="Playback could not start";wantsPlay=false;publish();}}
- void pause(){wantsPlay=false;if(playing())player.pause();publish();}
+ void resume(){if(current()==null)return;if(player==null){play(index);return;}wantsPlay=true;if(!ready){publish();return;}try{publish();if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){wantsPlay=false;publish();return;}player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed));player.start();recordPlay();publish();}catch(Exception e){error="Playback could not start";wantsPlay=false;publish();}}
+ void pause(){wantsPlay=false;if(playing())player.pause();persistPosition();publish();}
  void toggle(){if(wantsPlay||playing())pause();else resume();}
- void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));publish();}}
+ void seek(int p){if(ready&&player!=null){player.seekTo(Math.max(0,Math.min(p,duration())));persistPosition();publish();}}
  void next(boolean auto){if(queue.isEmpty())return;if(auto&&repeat==2){play(index);return;}if(shuffle&&queue.size()>1){int n=random.nextInt(queue.size()-1);play(n>=index?n+1:n);return;}if(index+1<queue.size())play(index+1);else if(!auto||repeat==1)play(0);else{pause();seek(0);}}
  void previous(){if(position()>3000){seek(0);return;}if(!queue.isEmpty())play((index-1+queue.size())%queue.size());}
  void enqueue(Track t,boolean next){if(current()==null){setQueue(Collections.singletonList(t),0);return;}queue.add(next?index+1:queue.size(),t);publish();}
@@ -61,7 +62,11 @@ public class PlayerService extends Service {
  Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(t.title).setContentText(t.artist).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).setOngoing(wantsPlay).addAction(android.R.drawable.ic_media_previous,"Previous",action("previous",1)).addAction(wantsPlay?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,wantsPlay?"Pause":"Play",action("toggle",2)).addAction(android.R.drawable.ic_media_next,"Next",action("next",3)).setDeleteIntent(action("stop",4)).setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
  if(wantsPlay){try{startForeground(12,n);foreground=true;}catch(Exception e){error="Background playback unavailable";}}else if(foreground){stopForeground(STOP_FOREGROUND_DETACH);foreground=false;getSystemService(NotificationManager.class).notify(12,n);}else getSystemService(NotificationManager.class).notify(12,n);
  }if(changed!=null)changed.run();}
- void stopPlayback(){wantsPlay=false;releasePlayer();audio.abandonAudioFocusRequest(focus);session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;getSystemService(NotificationManager.class).cancel(12);stopSelf();if(changed!=null)changed.run();}
+ void stopPlayback(){wantsPlay=false;persistPosition();releasePlayer();audio.abandonAudioFocusRequest(focus);session.setPlaybackState(new PlaybackState.Builder().setState(PlaybackState.STATE_STOPPED,0,0).build());stopForeground(STOP_FOREGROUND_REMOVE);foreground=false;getSystemService(NotificationManager.class).cancel(12);stopSelf();if(changed!=null)changed.run();}
+ void restorePosition(int position){if(ready)seek(position);else pendingSeek=Math.max(0,position);}
+ final Runnable saveProgress=new Runnable(){public void run(){if(playing())persistPosition();handler.postDelayed(this,10000);}};
+ void persistPosition(){Track t=current();if(prefs!=null&&t!=null&&ready)prefs.edit().putString("last_track",Long.toString(t.id)).putInt("last_position",position()).apply();}
+ void recordPlay(){Track t=current();if(counted||t==null)return;counted=true;String id=Long.toString(t.id);try{JSONArray previous=new JSONArray(prefs.getString("recent","[]")), recent=new JSONArray();recent.put(id);for(int i=0;i<previous.length()&&recent.length()<100;i++){String entry=previous.optString(i);if(!entry.equals(id))recent.put(entry);}JSONObject counts=new JSONObject(prefs.getString("counts","{}"));counts.put(id,counts.optInt(id)+1);prefs.edit().putString("recent",recent.toString()).putString("counts",counts.toString()).putString("last_track",id).putInt("last_position",position()).apply();}catch(JSONException ignored){}}
  void releasePlayer(){ready=false;if(eq!=null){eq.release();eq=null;}if(player!=null){player.release();player=null;}}
- @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);unregisterReceiver(noisy);releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
+ @Override public void onDestroy(){persistPosition();handler.removeCallbacksAndMessages(null);unregisterReceiver(noisy);releasePlayer();audio.abandonAudioFocusRequest(focus);session.release();super.onDestroy();}
 }
