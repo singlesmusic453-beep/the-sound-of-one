@@ -23,3 +23,5 @@ V9: Magic Moments local segment visits; Sound Lab stereo matrix and low-frequenc
 V9.1 experimental offline AI separation: optional user-imported StemSplitio/htdemucs-onnx fp16weights model (MIT; original HT-Demucs by Meta AI Research), ONNX Runtime Android CPU, 44.1 kHz stereo four-stem WAV output with overlap crossfade. No model bundled; no audio uploaded. Requires sufficient native RAM and device validation. Model URL: https://huggingface.co/StemSplitio/htdemucs-onnx .
 
 V9.2: removes AI stem separation and ONNX dependency; retains stereo Sound Lab, Magic Moments and Inspector. Shorter audio buffers, throttled seek preview and exact final seek, immediate individual reset and atomic FX presets, reuses DSP buffers on flush. Device latency and playback stability require testing.
+
+V9.3: source embedded cover art prioritized over album thumbnails, per-track 384px library and up to 1536px player cache, background decoding and custom art invalidation; six local appearance palettes including Single S Fav, accessible directly in Home/header without restarting playback. Original low-resolution artwork cannot gain detail. Device validation pending.

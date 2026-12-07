@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.singlesmusic.soundofone'
  compileSdk 35
- defaultConfig { applicationId 'com.singlesmusic.soundofone'; minSdk 26; targetSdk 35; versionCode 11; versionName '9.2' }
+ defaultConfig { applicationId 'com.singlesmusic.soundofone'; minSdk 26; targetSdk 35; versionCode 12; versionName '9.3' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
