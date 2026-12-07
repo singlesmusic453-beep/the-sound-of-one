@@ -17,9 +17,10 @@ import java.util.concurrent.CancellationException;
 /** Bounded-memory offline PCM processor; source media is always opened read-only. */
 final class AudioFx {
  static final class Settings {
-  final int reverb,delay,echo,delayMs,pitch; final float tempo; final StudioDsp.Room room;
+  final int reverb,delay,echo,delayMs,pitch; final float tempo; final StudioDsp.Room room; final SoundLab.Mix lab;
   Settings(int r,int d,int e,int ms,int p,float t){this(r,d,e,ms,p,t,StudioDsp.Room.defaults());}
-  Settings(int r,int d,int e,int ms,int p,float t,StudioDsp.Room room){reverb=r;delay=d;echo=e;delayMs=ms;pitch=p;tempo=t;this.room=room;}
+  Settings(int r,int d,int e,int ms,int p,float t,StudioDsp.Room room){this(r,d,e,ms,p,t,room,SoundLab.Mix.normal());}
+  Settings(int r,int d,int e,int ms,int p,float t,StudioDsp.Room room,SoundLab.Mix lab){reverb=r;delay=d;echo=e;delayMs=ms;pitch=p;tempo=t;this.room=room;this.lab=lab;}
   static Settings neutral(float tempo){return new Settings(0,0,0,300,0,tempo);}
   boolean wet(){return reverb!=0||delay!=0||echo!=0||room.dry!=100;}
   float pitchRatio(){return (float)Math.pow(2,pitch/12.0);}
@@ -33,9 +34,9 @@ final class AudioFx {
   float step(float x,float feedback,float damping){float y=a[pos];damp+=damping*(y-damp);a[pos]=x+feedback*damp;if(++pos==a.length)pos=0;return y;}
  }
  static final class Wet {
-  final Settings s;final StudioDsp dsp;final short[] frame;
-  Wet(Settings s,int rate,int ch){this.s=s;dsp=new StudioDsp(rate,ch);dsp.set(s,StudioDsp.Eq.flat());frame=new short[ch];}
-  void process(ByteBuffer input,ByteBuffer out,int width){for(int c=0;c<frame.length;c++)frame[c]=width==2?input.getShort():(short)Math.max(-32768,Math.min(32767,Math.round(input.getFloat()*32768)));dsp.process(frame);for(short x:frame)out.putShort(x);}
+  final Settings s;final StudioDsp dsp;final SoundLab lab;final short[] frame;
+  Wet(Settings s,int rate,int ch){this.s=s;dsp=new StudioDsp(rate,ch);lab=new SoundLab(rate);dsp.set(s,StudioDsp.Eq.flat());frame=new short[ch];}
+  void process(ByteBuffer input,ByteBuffer out,int width){for(int c=0;c<frame.length;c++)frame[c]=width==2?input.getShort():(short)Math.max(-32768,Math.min(32767,Math.round(input.getFloat()*32768)));if(!s.lab.neutral())lab.process(frame,s.lab);dsp.process(frame);for(short x:frame)out.putShort(x);}
   void silence(ByteBuffer out){java.util.Arrays.fill(frame,(short)0);dsp.process(frame);for(short x:frame)out.putShort(x);}
  }
  static void le16(RandomAccessFile f,int n)throws IOException{f.write(n&255);f.write((n>>>8)&255);}

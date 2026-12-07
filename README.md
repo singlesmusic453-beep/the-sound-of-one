@@ -17,3 +17,5 @@ V6 Aurora: custom 10-band software EQ, independent dry/wet stereo reverb with 15
 V7: fixed-screen responsive player, artwork grid/list toggle, vertical EQ with coefficient-derived response, bass and treble shelves, limiter, safer delay indexing and player error recovery.
 
 V8: individual FX and EQ resets, local named FX/EQ presets (save/open/overwrite/delete), optional visualizer default off, optional short animations respecting system animator setting, scrolling long song title.
+
+V9: Magic Moments local segment visits; Sound Lab stereo matrix and low-frequency attenuation with WAV export (not AI stems); Sound Inspector decoded PCM metrics, approximate gated loudness and interpolated peak, sampled FFT; playback stretch recovery with alternate platform/software paths. Device verification pending.
