@@ -19,3 +19,5 @@ V7: fixed-screen responsive player, artwork grid/list toggle, vertical EQ with c
 V8: individual FX and EQ resets, local named FX/EQ presets (save/open/overwrite/delete), optional visualizer default off, optional short animations respecting system animator setting, scrolling long song title.
 
 V9: Magic Moments local segment visits; Sound Lab stereo matrix and low-frequency attenuation with WAV export (not AI stems); Sound Inspector decoded PCM metrics, approximate gated loudness and interpolated peak, sampled FFT; playback stretch recovery with alternate platform/software paths. Device verification pending.
+
+V9.1 experimental offline AI separation: optional user-imported StemSplitio/htdemucs-onnx fp16weights model (MIT; original HT-Demucs by Meta AI Research), ONNX Runtime Android CPU, 44.1 kHz stereo four-stem WAV output with overlap crossfade. No model bundled; no audio uploaded. Requires sufficient native RAM and device validation. Model URL: https://huggingface.co/StemSplitio/htdemucs-onnx .
