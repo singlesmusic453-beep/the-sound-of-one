@@ -37,3 +37,5 @@ V10.3 Signature Themes: Obsidian, Royal Gold, Crimson, Aurora, Ivory, Midnight. 
 V10.4 Welcome Edition: optional short silent launch reveal using the existing logo; skippable first-time three-step onboarding; optional local display name; time-aware Home greeting; welcome settings, replay and launch toggle. Honors reduced-motion and skips reveal when playback is already active. No audio engine changes. Sonic logo not included because original sound asset has not been supplied.
 
 V10.5: restore V10.0-style rounded buttons, tab and navigation controls, header, mini-player, track actions and circular gradient Now Playing play button while retaining V10.4 themes, artwork ambience, dashboard, welcome and all existing features. Uses current palette and contrast-aware selected text for Ivory. Audio engine unchanged.
+
+V10.7: restore visible EQ, FX, Queue, Notes, Save WAV, Lyrics and More labels in Now Playing Studio Suite; retain transparent backgrounds, original action handlers and 48dp touch targets. No other UI or audio changes.
