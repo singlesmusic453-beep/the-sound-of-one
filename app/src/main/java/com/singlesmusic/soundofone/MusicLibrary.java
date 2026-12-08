@@ -16,7 +16,7 @@ final class MusicLibrary {
  private static MusicLibrary instance;
  static MusicLibrary get(Context c){if(instance==null)instance=new MusicLibrary(c.getApplicationContext());return instance;}
  final Context context; final Handler main=new Handler(Looper.getMainLooper());
- final ExecutorService io=Executors.newSingleThreadExecutor();
+ final ExecutorService io=Executors.newSingleThreadExecutor(task->new Thread(()->{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);task.run();},"SoundOne-Library"));
  final AtomicFile file; final Set<Listener> listeners=new HashSet<>();
  List<Track> snapshot=Collections.emptyList(); boolean loaded=false,active=false,again=false,forceAgain=false,observing=false;
  // Only accessed on IO executor.
